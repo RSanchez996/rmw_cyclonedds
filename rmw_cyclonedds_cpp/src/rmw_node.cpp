@@ -930,18 +930,45 @@ static void handle_builtintopic_endpoint(
       void * userdata;
       size_t userdata_size;
       if (dds_qget_userdata(s->qos, &userdata, &userdata_size)) {
-        RCPPUTILS_SCOPE_EXIT(dds_free(userdata));
-        if (RMW_RET_OK != rmw_dds_common::parse_type_hash_from_user_data(
-            reinterpret_cast<const uint8_t *>(userdata), userdata_size, type_hash))
-        {
-          RCUTILS_LOG_WARN_NAMED(
-            "rmw_cyclonedds_cpp",
-            "Failed to parse type hash for topic '%s' with type '%s' from USER_DATA '%*s'.",
-            s->topic_name, s->type_name,
-            static_cast<int>(userdata_size), reinterpret_cast<char *>(userdata));
-          type_hash = rosidl_get_zero_initialized_type_hash();
-          // We've handled the error, so clear it out.
-          rmw_reset_error();
+        ///   OLD 
+        // RCPPUTILS_SCOPE_EXIT(dds_free(userdata));
+        // if (RMW_RET_OK != rmw_dds_common::parse_type_hash_from_user_data(
+        //     reinterpret_cast<const uint8_t *>(userdata), userdata_size, type_hash))
+        // {
+        //   RCUTILS_LOG_WARN_NAMED(
+        //     "rmw_cyclonedds_cpp",
+        //     "Failed to parse type hash for topic '%s' with type '%s' from USER_DATA '%*s'.",
+        //     s->topic_name, s->type_name,
+        //     static_cast<int>(userdata_size), reinterpret_cast<char *>(userdata));
+        //   type_hash = rosidl_get_zero_initialized_type_hash();
+        //   // We've handled the error, so clear it out.
+        //   rmw_reset_error();
+
+        // Algunos participantes DDS externos a ROS 2 moderno, como
+        // los del Unitree Go2, no publican metadatos ROS de type hash
+        // en USER_DATA.
+        //
+        // En ese caso se conserva el hash inicializado a cero y el
+        // endpoint se añade igualmente al graph cache sin generar
+        // un warning.
+        if (userdata != nullptr && userdata_size > 0U) {
+          if (RMW_RET_OK !=rmw_dds_common::parse_type_hash_from_user_data(reinterpret_cast<const uint8_t *>(userdata), userdata_size, type_hash))
+          {
+            RCUTILS_LOG_WARN_NAMED(
+              "rmw_cyclonedds_cpp",
+              "Failed to parse non-empty type hash metadata "
+              "for topic '%s' with type '%s'.",
+              s->topic_name,
+              s->type_name);
+
+            type_hash = rosidl_get_zero_initialized_type_hash();
+
+            rmw_reset_error();
+          }
+        }
+
+        if (userdata != nullptr) {
+          dds_free(userdata);
         }
       }
 
